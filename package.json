@@ -9,6 +9,19 @@
   },
   "scripts": {
     "haiven:check": "node .haiven/bin/haiven.js check",
-    "audit:dependencies": "pnpm audit --audit-level=high"
+    "audit:dependencies": "pnpm audit --audit-level=high",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm --filter @heard/web exec tsc --noEmit",
+    "check": "pnpm run lint && pnpm run format:check && pnpm --filter @heard/web validate:contract && pnpm --filter @heard/web test && pnpm run typecheck && go -C backend vet ./..."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.0.0",
+    "eslint": "^9.0.0",
+    "globals": "^15.0.0",
+    "prettier": "^3.0.0",
+    "typescript": "5.8.3",
+    "typescript-eslint": "^8.0.0"
   }
 }

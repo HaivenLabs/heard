@@ -34,7 +34,7 @@ As a Heard prospect using the seeded demo, the information I enter is persisted 
 
 ## API contract
 
-The existing feedback session and response endpoints remain canonical in `docs/openapi.slice1.yaml`.
+The existing feedback session and response endpoints remain canonical in `packages/contracts/openapi/v1/heard.openapi.v1.json`.
 
 Flyer giveaway feedback requires at least one valid contact method. Submitted name, phone, email, rating, comment, categories, review clicks, consent flags, and metadata are persisted in the feedback response transaction.
 

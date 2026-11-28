@@ -1,0 +1,27 @@
+{
+  "name": "@heard/web",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack --hostname 0.0.0.0 --port 3010",
+    "build": "next build",
+    "start": "next start --hostname 0.0.0.0 --port 3010",
+    "lint": "tsc --noEmit",
+    "validate:contract": "node scripts/validate-openapi-contract.mjs",
+    "test": "node --test scripts/fleet-layout.test.mjs scripts/openapi-contract.test.mjs && node --test scripts/canonical-app-origin.test.mjs && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/contact-validation.test.mjs && node scripts/check-rating-face-usage.mjs && node scripts/check-admin-shell-usage.mjs && node scripts/check-homepage-conversion.mjs && node scripts/check-brand-language.mjs && node scripts/check-brand-theme.mjs && node scripts/check-demo-review-destinations.mjs && node scripts/check-guest-feedback-journey.mjs && node scripts/check-walkthrough-journey.mjs && node scripts/check-self-service-onboarding.mjs && node scripts/check-security-boundaries.mjs"
+  },
+  "dependencies": {
+    "@haiven/design-tokens": "workspace:*",
+    "next": "16.3.1",
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.21",
+    "@types/react": "19.1.6",
+    "@types/react-dom": "19.1.5",
+    "autoprefixer": "10.4.21",
+    "postcss": "8.5.26",
+    "tailwindcss": "3.4.17",
+    "typescript": "5.8.3"
+  }
+}

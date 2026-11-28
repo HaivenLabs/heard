@@ -1,6 +1,8 @@
 {
   "generatedBy": "haiven-compass",
+  "policyVersion": "1.7.0",
+  "policyHash": "e95ffb8ff8905cc168897b9376ad2e8f045ba4122e0d520772e82bd51c838bc2",
   "sourceRoot": "D:\\dev\\HaivenLabs\\haiven",
-  "docsHash": "012abe6d4e7d25f82d6ad4042a955aaf374e5e2132c7e4fca8445aaf4ae65307",
-  "generatedAt": "2026-09-08T00:43:15.477Z"
+  "docsHash": "e459caafa5fd8f78f97e710a0ab5515f73444dd257c50cb3d745dac39ec0dd61",
+  "generatedAt": "2026-11-28T21:11:33.757Z"
 }

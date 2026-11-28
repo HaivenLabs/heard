@@ -191,21 +191,25 @@ Products should feel related, but not identical.
 
 ### Green product lanes
 
-The Haiven Labs mark defines the canonical green family. Each product starts
-with one of its three mark greens, then composes its semantic theme through
-`@haiven/design-tokens`; product applications must not copy these raw values
-into local palettes.
+The canonical lane rules live in Compass policy section 23, **Design quality
+bar → Haiven design system**. This document is the implementation-facing
+reference; it must not weaken or contradict Compass.
 
-| Lane | Products | Anchor green | Temperament |
+The Haiven Labs mark defines three ordered green roles. Product applications
+consume their semantic roles from `@haiven/design-tokens`, with sRGB fallbacks,
+rather than copying raw values into local palettes.
+
+| Role | Canonical Display-P3 color | Assignment | Temperament |
 | --- | --- | --- | --- |
-| Consumer | qurl | `#62A48F` | inviting, expressive, approachable |
-| Business | Heard, Haiven, Compass | `#137F6B` | clear, capable, operational |
-| Infrastructure | Passage | `#12372F` | secure, quiet, foundational |
+| Deep / infrastructure | `color(display-p3 0.070 0.153 0.101)` | Passage, Compass, developer tooling | quiet, secure, precise |
+| Business | `color(display-p3 0.126 0.518 0.354)` | Heard; qurl's anchor | capable, operational, clear |
+| Consumer | `color(display-p3 0.380 0.690 0.522)` | Future consumer products; qurl support | inviting, expressive, approachable |
 
-`#092815` is the shared deepest supporting green, used for strong states and
-depth rather than as Heard's primary action color. The tokens also define the
-required contrast-safe foreground and focus color for each lane; use those
-semantic roles instead of choosing foreground colors ad hoc.
+Haiven Labs is the ecosystem expression, not a fourth lane: it deliberately
+uses all three greens—deep for structure, business for active energy, and
+consumer for warmth and invitation. qurl is a hybrid: it anchors on business
+green while using consumer green materially in creative and approachable
+moments. Pure consumer products anchor on consumer green.
 
 Passage should feel simple, secure, and frictionless.
 

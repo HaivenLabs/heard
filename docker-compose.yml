@@ -68,7 +68,7 @@ services:
   web:
     build:
       context: .
-      dockerfile: web/Dockerfile
+      dockerfile: apps/web/Dockerfile
       args:
         NEXT_PUBLIC_APP_ENV: docker
         NEXT_PUBLIC_PASSAGE_MODE: ${PASSAGE_MODE:-jwks}
@@ -82,8 +82,10 @@ services:
       WATCHPACK_POLLING: "true"
     command: pnpm dev
     volumes:
-      - ./web:/app/web
-      - heard-web-node-modules:/app/web/node_modules
+      - ./apps/web:/app/apps/web
+      # Bump the volume name when the web workspace path or pnpm layout changes.
+      # A named volume survives image rebuilds and otherwise masks image-installed deps.
+      - heard-web-node-modules-v2:/app/apps/web/node_modules
     depends_on:
       - api
     ports:
@@ -91,4 +93,4 @@ services:
 
 volumes:
   heard-postgres:
-  heard-web-node-modules:
+  heard-web-node-modules-v2:

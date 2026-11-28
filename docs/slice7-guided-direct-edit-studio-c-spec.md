@@ -38,27 +38,27 @@ The new experience is additive. Recreating or implementing it must not delete, r
 
 The following current Heard settings and behaviors must remain present and must round-trip when an existing campaign is opened, changed, autosaved, left, and reopened:
 
-| Area | Preserved capability |
-| --- | --- |
-| Campaign | Location |
-| Campaign | Restaurant name |
-| Campaign | Campaign name |
-| Brand | Restaurant logo upload/change/remove |
-| Survey | Rating-face style |
-| Survey | Flyer headline |
-| Survey | Survey prompt |
-| Offer | Existing free-form incentive copy, migrated into the richer offer model without loss |
-| Responses | SMS keyword |
-| Responses | SMS number displayed on the flyer |
-| Reviews | Google Maps review URL |
-| Reviews | Yelp review URL |
-| Link | Secured Heard handle |
-| Link | Editable survey path |
-| Link | Full survey URL presentation |
-| Link | Copy link action |
-| Link | Test survey action |
-| Canvas | Real-time preview behavior |
-| Persistence | Create/update behavior, replaced visually by autosave but not semantically lost |
+| Area        | Preserved capability                                                                 |
+| ----------- | ------------------------------------------------------------------------------------ |
+| Campaign    | Location                                                                             |
+| Campaign    | Restaurant name                                                                      |
+| Campaign    | Campaign name                                                                        |
+| Brand       | Restaurant logo upload/change/remove                                                 |
+| Survey      | Rating-face style                                                                    |
+| Survey      | Flyer headline                                                                       |
+| Survey      | Survey prompt                                                                        |
+| Offer       | Existing free-form incentive copy, migrated into the richer offer model without loss |
+| Responses   | SMS keyword                                                                          |
+| Responses   | SMS number displayed on the flyer                                                    |
+| Reviews     | Google Maps review URL                                                               |
+| Reviews     | Yelp review URL                                                                      |
+| Link        | Secured Heard handle                                                                 |
+| Link        | Editable survey path                                                                 |
+| Link        | Full survey URL presentation                                                         |
+| Link        | Copy link action                                                                     |
+| Link        | Test survey action                                                                   |
+| Canvas      | Real-time preview behavior                                                           |
+| Persistence | Create/update behavior, replaced visually by autosave but not semantically lost      |
 
 The existing settings are reorganized into the section rail described below. They are not replaced by arbitrary canvas-only text.
 
@@ -206,7 +206,7 @@ Clicking a section:
 At desktop/tablet widths the workspace is a two-column grid:
 
 ```css
-grid-template-columns: minmax(272px, .82fr) minmax(0, 1.38fr);
+grid-template-columns: minmax(272px, 0.82fr) minmax(0, 1.38fr);
 ```
 
 The left sidebar uses the primary surface, a right border, 14px padding, and a 272px minimum track. The right canvas area uses the shell background, 13px padding, and may grow.
@@ -474,14 +474,14 @@ The safe-area guide is a noninteractive dashed clay line at `inset: 4.5%`, with 
 
 Physical production target:
 
-| Measurement | Value |
-| --- | --- |
-| Finished trim | 3.0 × 4.0 inches, portrait |
-| Bleed | 0.125 inch on every edge |
-| Full document | 3.25 × 4.25 inches |
-| Trim at 72 points/inch | 216 × 288 points |
-| Bleed document at 72 points/inch | 234 × 306 points |
-| Bleed document at 300 DPI | 975 × 1275 pixels |
+| Measurement                      | Value                      |
+| -------------------------------- | -------------------------- |
+| Finished trim                    | 3.0 × 4.0 inches, portrait |
+| Bleed                            | 0.125 inch on every edge   |
+| Full document                    | 3.25 × 4.25 inches         |
+| Trim at 72 points/inch           | 216 × 288 points           |
+| Bleed document at 72 points/inch | 234 × 306 points           |
+| Bleed document at 300 DPI        | 975 × 1275 pixels          |
 
 The browser preview may use percentages for the mock, but production persistence uses the canonical physical-coordinate contract in `docs/slice7.md`.
 
@@ -508,19 +508,19 @@ Common object behavior:
 
 Coordinates and dimensions are percentages of the trim canvas. Recreate in this exact order.
 
-| Order | ID | Type | Name | Left | Top | Width | Height | Content/style |
-| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
-| 1 | `corner` | Shape | Corner shape | 72 | 0 | 28 | 21 | Clay `#c7603f`; quarter-rounded lower-left treatment using `border-radius: 0 0 0 100%` |
-| 2 | `logo` | Image | Restaurant logo | 8 | 6 | 14 | 10 | Forest circular mark with cream/white `M&E` placeholder |
-| 3 | `restaurant` | Text | Restaurant name | 8 | 17 | 42 | 5 | `MANGO & EMBER`; Inter; 7px; uppercase; .4px letter spacing; left aligned |
-| 4 | `headline` | Text | Flyer headline | 8 | 24 | 74 | 10 | `How did we do?`; Georgia; 31px; line-height .95; -1px letter spacing; left aligned |
-| 5 | `faces` | Rating | Rating faces | 8 | 36 | 72 | 9 | Five 29-by-29 lime circles, forest border, 5px gap; glyphs `⌢ — ⌣ ◡ ♥` |
-| 6 | `offer-bg` | Shape | Offer rectangle | 8 | 48 | 84 | 17 | Gold `#f4ba40`; 18px radius |
-| 7 | `offer-title` | Text | Offer title | 13 | 50 | 68 | 8 | `$5 back.`; Georgia; 26px; left aligned |
-| 8 | `offer-detail` | Text | Offer details | 13 | 59 | 72 | 4 | `Answer 2 quick questions and use it on your next order.`; Inter; 7px; line-height 1.35; left aligned |
-| 9 | `qr` | QR code | QR code | 9 | 73 | 22 | 16 | Destination `heard.example/f/mangoandember/takeout`; classic black placeholder with white quiet zone |
-| 10 | `instruction` | Text | Response instructions | 36 | 73 | 56 | 8 | `TEXT THE WORD “TASTE”`; Inter; 12px; weight 500; line-height 1.05; uppercase; left aligned; selected initially |
-| 11 | `contact-detail` | Text | Phone and email | 36 | 82 | 56 | 8 | Two lines: `TO (949) 555-0142` and `feedback@mangoember.example`; Inter; 7px; line-height 1.35; left aligned |
+| Order | ID               | Type    | Name                  | Left | Top | Width | Height | Content/style                                                                                                   |
+| ----: | ---------------- | ------- | --------------------- | ---: | --: | ----: | -----: | --------------------------------------------------------------------------------------------------------------- |
+|     1 | `corner`         | Shape   | Corner shape          |   72 |   0 |    28 |     21 | Clay `#c7603f`; quarter-rounded lower-left treatment using `border-radius: 0 0 0 100%`                          |
+|     2 | `logo`           | Image   | Restaurant logo       |    8 |   6 |    14 |     10 | Forest circular mark with cream/white `M&E` placeholder                                                         |
+|     3 | `restaurant`     | Text    | Restaurant name       |    8 |  17 |    42 |      5 | `MANGO & EMBER`; Inter; 7px; uppercase; .4px letter spacing; left aligned                                       |
+|     4 | `headline`       | Text    | Flyer headline        |    8 |  24 |    74 |     10 | `How did we do?`; Georgia; 31px; line-height .95; -1px letter spacing; left aligned                             |
+|     5 | `faces`          | Rating  | Rating faces          |    8 |  36 |    72 |      9 | Five 29-by-29 lime circles, forest border, 5px gap; glyphs `⌢ — ⌣ ◡ ♥`                                          |
+|     6 | `offer-bg`       | Shape   | Offer rectangle       |    8 |  48 |    84 |     17 | Gold `#f4ba40`; 18px radius                                                                                     |
+|     7 | `offer-title`    | Text    | Offer title           |   13 |  50 |    68 |      8 | `$5 back.`; Georgia; 26px; left aligned                                                                         |
+|     8 | `offer-detail`   | Text    | Offer details         |   13 |  59 |    72 |      4 | `Answer 2 quick questions and use it on your next order.`; Inter; 7px; line-height 1.35; left aligned           |
+|     9 | `qr`             | QR code | QR code               |    9 |  73 |    22 |     16 | Destination `heard.example/f/mangoandember/takeout`; classic black placeholder with white quiet zone            |
+|    10 | `instruction`    | Text    | Response instructions |   36 |  73 |    56 |      8 | `TEXT THE WORD “TASTE”`; Inter; 12px; weight 500; line-height 1.05; uppercase; left aligned; selected initially |
+|    11 | `contact-detail` | Text    | Phone and email       |   36 |  82 |    56 |      8 | Two lines: `TO (949) 555-0142` and `feedback@mangoember.example`; Inter; 7px; line-height 1.35; left aligned    |
 
 The QR visual placeholder is approximately 59-by-59px at the default canvas size. It uses a black-and-white checker/pixel pattern, a 5px white quiet-zone border, and an additional 2px dark outline. The production QR is not rendered locally; Heard supplies only the destination and qurl supplies the image.
 
@@ -530,14 +530,14 @@ The offer background, title, and detail are three separate objects. The QR, inst
 
 Coordinates and dimensions are percentages of the trim canvas. Recreate in this exact order.
 
-| Order | ID | Type | Name | Left | Top | Width | Height | Content/style |
-| ---: | --- | --- | --- | ---: | ---: | ---: | ---: | --- |
-| 1 | `back-logo` | Image | Restaurant logo | 41 | 9 | 18 | 13 | Forest circular mark with cream/white `M&E` placeholder |
-| 2 | `thanks` | Text | Thank-you message | 12 | 26 | 76 | 20 | `Thanks for bringing us to your table.`; Georgia; 31px; line-height .98; selected when back is opened |
-| 3 | `social` | Text | Social handle | 25 | 50 | 50 | 7 | `@mangoandember`; Inter; 12px; clay `#c7603f`; centered |
-| 4 | `back-copy` | Text | Back text | 14 | 60 | 72 | 10 | `Catering, loyalty, store hours—or anything you want to say.`; Inter; 9px; color `#5c6864`; line-height 1.45; centered |
-| 5 | `fineprint` | Text | Fine print | 12 | 76 | 76 | 10 | `Offer valid once per guest through October 31. Not combinable with other discounts.`; Inter; 7px; color `#69736f`; line-height 1.35; centered |
-| 6 | `art` | Shape/decorative group | Corner stripes | -8 | 84 | 38 | 17 | Group rotated 45 degrees; three horizontal 8px bars with 5px gaps in forest, clay, and gold |
+| Order | ID          | Type                   | Name              | Left | Top | Width | Height | Content/style                                                                                                                                  |
+| ----: | ----------- | ---------------------- | ----------------- | ---: | --: | ----: | -----: | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+|     1 | `back-logo` | Image                  | Restaurant logo   |   41 |   9 |    18 |     13 | Forest circular mark with cream/white `M&E` placeholder                                                                                        |
+|     2 | `thanks`    | Text                   | Thank-you message |   12 |  26 |    76 |     20 | `Thanks for bringing us to your table.`; Georgia; 31px; line-height .98; selected when back is opened                                          |
+|     3 | `social`    | Text                   | Social handle     |   25 |  50 |    50 |      7 | `@mangoandember`; Inter; 12px; clay `#c7603f`; centered                                                                                        |
+|     4 | `back-copy` | Text                   | Back text         |   14 |  60 |    72 |     10 | `Catering, loyalty, store hours—or anything you want to say.`; Inter; 9px; color `#5c6864`; line-height 1.45; centered                         |
+|     5 | `fineprint` | Text                   | Fine print        |   12 |  76 |    76 |     10 | `Offer valid once per guest through October 31. Not combinable with other discounts.`; Inter; 7px; color `#69736f`; line-height 1.35; centered |
+|     6 | `art`       | Shape/decorative group | Corner stripes    |   -8 |  84 |    38 |     17 | Group rotated 45 degrees; three horizontal 8px bars with 5px gaps in forest, clay, and gold                                                    |
 
 The back is intentionally quieter than the front. It demonstrates that each text region is editable without prescribing those example messages to every restaurant.
 
@@ -622,13 +622,13 @@ The toolbar is positioned absolutely at the selected element's `left` and `top`,
 
 Toolbar content changes by selected type:
 
-| Type | Button 1 | Button 2 | Button 3 | Button 4 |
-| --- | --- | --- | --- | --- |
-| Text | `Move` | current family, initially `Inter` | current size, initially `12 pt` for instruction | `•••` |
-| Image | `Move` | `Replace` | `Crop` | `•••` |
-| Shape | `Move` | `Fill` | `Corners` | `•••` |
-| QR code | `Move` | `Style` | `Quiet zone` | `•••` |
-| Rating | `Move` | `Style` | `Spacing` | `•••` |
+| Type    | Button 1 | Button 2                          | Button 3                                        | Button 4 |
+| ------- | -------- | --------------------------------- | ----------------------------------------------- | -------- |
+| Text    | `Move`   | current family, initially `Inter` | current size, initially `12 pt` for instruction | `•••`    |
+| Image   | `Move`   | `Replace`                         | `Crop`                                          | `•••`    |
+| Shape   | `Move`   | `Fill`                            | `Corners`                                       | `•••`    |
+| QR code | `Move`   | `Style`                           | `Quiet zone`                                    | `•••`    |
+| Rating  | `Move`   | `Style`                           | `Spacing`                                       | `•••`    |
 
 It follows the selected object during dragging, resizing, direct numeric edits, and side changes. At narrow widths it may wrap and must not exceed roughly 220px.
 
@@ -770,12 +770,12 @@ Choosing a shape adds and selects it on the currently visible side:
 
 Subtype defaults:
 
-| Shape | Width | Radius |
-| --- | ---: | --- |
-| Rectangle | 40% | 0 |
-| Square | 24% | 0 |
-| Circle | 24% | 50% |
-| Squircle | 24% | 28% |
+| Shape     | Width | Radius |
+| --------- | ----: | ------ |
+| Rectangle |   40% | 0      |
+| Square    |   24% | 0      |
+| Circle    |   24% | 50%    |
+| Squircle  |   24% | 28%    |
 
 Production must make square and circle aspect-ratio semantics explicit even if the responsive preview is scaled.
 

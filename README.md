@@ -204,12 +204,12 @@ Production browser entry starts at the provider-neutral `GET /api/v1/auth/start`
 
 `PUBLIC_APP_URL` is the single canonical browser origin for a Heard deployment. The API derives its CORS allow-origin, branded return origin, and OAuth callback (`${PUBLIC_APP_URL}/api/v1/auth/callback`) from that value and refuses startup if those values drift. The web gateway redirects every alternate host to the canonical origin before it can issue an OAuth, PKCE, state, CSRF, or session cookie. This prevents a browser from beginning sign-in on one host and returning to a different host with an empty cookie jar.
 
-| Environment | Required canonical configuration |
-| --- | --- |
-| Local Docker | `PUBLIC_APP_URL=http://localhost:3010`; `127.0.0.1:3010` redirects to `localhost`. |
-| Integration | Set `PUBLIC_APP_URL` to that environment's explicit HTTPS Heard hostname and register the derived exact callback in Passage. |
-| Staging | Set `PUBLIC_APP_URL` to the staging HTTPS Heard hostname and register the derived exact callback in Passage. |
-| Production | Set `PUBLIC_APP_URL` to the production HTTPS Heard hostname and register the derived exact callback in Passage. |
+| Environment  | Required canonical configuration                                                                                             |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| Local Docker | `PUBLIC_APP_URL=http://localhost:3010`; `127.0.0.1:3010` redirects to `localhost`.                                           |
+| Integration  | Set `PUBLIC_APP_URL` to that environment's explicit HTTPS Heard hostname and register the derived exact callback in Passage. |
+| Staging      | Set `PUBLIC_APP_URL` to the staging HTTPS Heard hostname and register the derived exact callback in Passage.                 |
+| Production   | Set `PUBLIC_APP_URL` to the production HTTPS Heard hostname and register the derived exact callback in Passage.              |
 
 Promote the same source through those environments by changing deployment configuration and registered provider callbacks only. Do not ship host-specific source changes, accept multiple cookie origins, or derive callback URLs from an inbound Host header.
 
@@ -243,4 +243,4 @@ Reference docs:
 - [Slice 5 optional walkthrough](./docs/slice5.md)
 - [Slice 6 self-service onboarding](./docs/slice6.md)
 - [Heard brand theme](./docs/brand.md)
-- [Slice 1 OpenAPI contract](./docs/openapi.slice1.yaml)
+- [Slice 1 OpenAPI contract](./packages/contracts/openapi/v1/heard.openapi.v1.json)

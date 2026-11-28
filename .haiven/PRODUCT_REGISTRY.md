@@ -159,7 +159,7 @@ first by Haiven products.
 
 Compass owns:
 
-- Constitution and shared-document synchronization
+- Compass policy and generated-document synchronization
 - product-repository initialization and diagnosis
 - opt-in agent adapter and Haiven skill distribution
 - design-system installation and compatibility checks

@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 root = Path.cwd()
-shared_hook = root / ".haiven/hooks/haiven-constitution-check.py"
+shared_hook = root / ".haiven/hooks/haiven-policy-check.py"
 if shared_hook.exists() and shared_hook.resolve() != Path(__file__).resolve():
     sys.exit(subprocess.run([sys.executable, str(shared_hook)], cwd=root).returncode)
 

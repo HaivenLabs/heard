@@ -31,7 +31,7 @@ As an existing restaurant customer, I can sign in, see my workspace, and start b
 
 ## API contract
 
-The canonical contract is `docs/openapi.slice1.yaml`, version `0.6.0`.
+The canonical contract is `packages/contracts/openapi/v1/heard.openapi.v1.json`, version `0.6.0`.
 
 - `POST /api/v1/auth/local/session` issues a development-only session when `PASSAGE_MODE=local`.
 - `GET /api/v1/session` resolves the authenticated identity.

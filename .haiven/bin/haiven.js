@@ -6,13 +6,14 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HAIVEN_NODE_VERSION, HAIVEN_PNPM_VERSION, validateSupplyChainPolicy } from '../lib/supply-chain-policy.js';
 import { validateDesignPolicy } from '../lib/design-policy.js';
+import { bundledPolicyRoot, generatedArtifacts, loadPolicy, policyAutomation, policyHash, policyRuntime } from '../policy/index.js';
 
 const VERSION = 1;
-const COMPASS_VERSION = '1.1.0';
+const COMPASS_VERSION = '1.5.0';
 const AGENTS = ['codex','claude-code','claude-desktop','cursor','copilot','antigravity'];
-const DOC_FILES = ['HAIVEN_CONSTITUTION.md','PRODUCT_REGISTRY.md','SHARED_SERVICES.md','AGENT_INSTRUCTIONS.md','DESIGN_SYSTEM.md','docs/standards/api-contracts.md','docs/standards/testing.md','docs/standards/observability.md','docs/standards/security.md','docs/standards/local-development.md','docs/products/passage.md','docs/products/qurl.md','docs/products/heard.md'];
-const CONSTITUTION_SKILL_PATH = '.haiven/skills/haiven-constitution/SKILL.md';
-const CONSTITUTION_HOOK_PATH = '.haiven/hooks/haiven-constitution-check.py';
+const DOC_FILES = ['PRODUCT_REGISTRY.md','SHARED_SERVICES.md','DESIGN_SYSTEM.md','docs/products/passage.md','docs/products/qurl.md','docs/products/heard.md'];
+const POLICY_SKILL_PATH = '.haiven/skills/haiven-policy/SKILL.md';
+const POLICY_HOOK_PATH = '.haiven/hooks/haiven-policy-check.py';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const bundledDocsRoot = path.resolve(__dirname, '..', 'assets', 'haiven-docs');
@@ -21,6 +22,7 @@ const read = p => fs.readFileSync(p,'utf8');
 const write = (p,c) => { fs.mkdirSync(path.dirname(p),{recursive:true}); fs.writeFileSync(p, c.endsWith('\n') ? c : c+'\n','utf8'); };
 const rm = p => { if(exists(p)) fs.rmSync(p,{recursive:true,force:true}); };
 const copy = (a,b) => { fs.mkdirSync(path.dirname(b),{recursive:true}); fs.copyFileSync(a,b); };
+const copyDir = (a,b) => { fs.mkdirSync(b,{recursive:true}); for(const item of fs.readdirSync(a,{withFileTypes:true})) { const from=path.join(a,item.name), to=path.join(b,item.name); if(item.isDirectory()) copyDir(from,to); else if(item.isFile()) copy(from,to); } };
 function walk(root,out=[],ignore=[]){ if(!exists(root)) return out; const n=root.split(path.sep).join('/'); if(ignore.some(x=>n.includes(x))) return out; const st=fs.statSync(root); if(st.isDirectory()) for(const i of fs.readdirSync(root)) walk(path.join(root,i),out,ignore); else if(st.isFile()) out.push(root); return out; }
 function rel(p,root){ return path.relative(root,p).split(path.sep).join('/'); }
 function parse(argv){ const cmd=argv[0]; const isAgent=cmd==='agent'; const out={cmd,sub:isAgent?argv[1]:undefined,flags:{},rest:[]}; const items=isAgent?argv.slice(2):argv.slice(1); for(let i=0;i<items.length;i++){ const item=items[i]; if(item.startsWith('--')){ const k=item.slice(2), next=items[i+1]; if(!next || next.startsWith('--')) out.flags[k]=true; else { out.flags[k]=next; i++; } } else out.rest.push(item); } return out; }
@@ -29,12 +31,14 @@ function resolveSourceInfo(repoRoot, explicit){
   const candidates=[];
   if(explicit) candidates.push({root:path.resolve(repoRoot, explicit), kind:'--source override'});
   else if(process.env.HAIVEN_SOURCE_DIR) candidates.push({root:path.resolve(process.env.HAIVEN_SOURCE_DIR), kind:'HAIVEN_SOURCE_DIR override'});
-  if(!explicit && !process.env.HAIVEN_SOURCE_DIR && exists(path.join(repoRoot,'HAIVEN_CONSTITUTION.md'))) candidates.push({root:repoRoot, kind:'repo root docs'});
-  candidates.push({root:bundledDocsRoot, kind:'bundled Compass docs'});
-  for(const c of candidates) if(exists(path.join(c.root,'HAIVEN_CONSTITUTION.md'))) return c;
-  throw new Error('Could not find Haiven source docs. Reinstall @haiven/compass or pass --source /path/to/haiven.');
+  if(!explicit && !process.env.HAIVEN_SOURCE_DIR && exists(path.join(repoRoot,'packages','compass','policy','haiven-policy.json'))) candidates.push({root:repoRoot, kind:'repo Compass policy'});
+  candidates.push({root:path.resolve(__dirname,'..'), kind:'bundled Compass policy'});
+  for(const candidate of candidates){
+    const policyRoot = [candidate.root, path.join(candidate.root,'policy'), path.join(candidate.root,'packages','compass','policy')].find(root => exists(path.join(root,'haiven-policy.json')));
+    if(policyRoot) return { ...candidate, policyRoot, docsRoot: exists(path.join(candidate.root,'PRODUCT_REGISTRY.md')) ? candidate.root : bundledDocsRoot };
+  }
+  throw new Error('Could not find Haiven Compass policy. Reinstall @haiven/compass or pass --source /path/to/haiven containing packages/compass/policy/haiven-policy.json.');
 }
-function resolveSource(repoRoot, explicit){ return resolveSourceInfo(repoRoot, explicit).root; }
 function inferProduct(repoRoot){
   const pkgPath=path.join(repoRoot,'package.json');
   if(exists(pkgPath)){
@@ -53,72 +57,95 @@ function inferProduct(repoRoot){
 function hashDir(root){ const files=walk(root,[],['node_modules','.git','dist']).sort(); const text=files.map(f=>rel(f,root)+'\n'+read(f)).join('\n---FILE---\n'); return crypto.createHash('sha256').update(text).digest('hex'); }
 function readConfig(repoRoot){ const p=path.join(repoRoot,'haiven.config.json'); if(!exists(p)) throw new Error('Missing haiven.config.json. Run: haiven init'); return JSON.parse(read(p)); }
 function writeConfig(repoRoot,cfg){ write(path.join(repoRoot,'haiven.config.json'), JSON.stringify(cfg,null,2)); }
-function ensureEnvironmentIgnore(repoRoot){
-  const file=path.join(repoRoot,'.gitignore');
-  const current=exists(file) ? read(file) : '';
-  const required=['.env','.env.*','!.env.example'];
-  const existing=new Set(current.split(/\r?\n/).map(line=>line.trim()).filter(Boolean));
-  const missing=required.filter(rule=>!existing.has(rule));
-  if(!missing.length) return;
-  const prefix=current && !current.endsWith('\n') ? '\n' : '';
-  const heading=existing.has('# Environment files') ? '' : '# Environment files\n';
-  write(file, `${current}${prefix}${heading}${missing.join('\n')}\n`);
-}
+function ensureEnvironmentIgnore(repoRoot){ const file=path.join(repoRoot,'.gitignore'), current=exists(file)?read(file):'', required=['.env','.env.*','!.env.example'], existing=new Set(current.split(/\r?\n/).map(line=>line.trim()).filter(Boolean)), missing=required.filter(rule=>!existing.has(rule)); if(!missing.length) return; write(file,`${current}${current&&!current.endsWith('\n')?'\n':''}${existing.has('# Environment files')?'':'# Environment files\n'}${missing.join('\n')}\n`); }
 function gitResult(repoRoot,args){ return spawnSync('git',args,{cwd:repoRoot,stdio:'ignore'}).status===0; }
-function checkEnvironmentFile(repoRoot,relative){
-  if(gitResult(repoRoot,['ls-files','--error-unmatch','--',relative])) return 'tracked';
-  if(gitResult(repoRoot,['check-ignore','-q','--no-index','--',relative])) return 'ignored';
-  return 'unignored';
-}
-function environmentFiles(root){
-  return walk(root,[],['node_modules','.git','.cache','dist','.next','build','coverage','.haiven'])
-    .filter(file=>{ const base=path.basename(file); return (base==='.env' || base.startsWith('.env.')) && base!=='.env.example'; });
-}
-function banner(){ return '<!--\nGenerated by Haiven Compass.\nDo not edit directly.\nSource: .haiven/HAIVEN_CONSTITUTION.md and .haiven/AGENT_INSTRUCTIONS.md\nRegenerate with: haiven sync\n-->\n\n'; }
+function checkEnvironmentFile(repoRoot,relative){ if(gitResult(repoRoot,['ls-files','--error-unmatch','--',relative])) return 'tracked'; if(gitResult(repoRoot,['check-ignore','-q','--no-index','--',relative])) return 'ignored'; return 'unignored'; }
+function environmentFiles(root){ return walk(root,[],['node_modules','.git','.cache','dist','.next','build','coverage','.haiven']).filter(file=>{ const base=path.basename(file); return (base==='.env'||base.startsWith('.env.'))&&base!=='.env.example'; }); }
+function currentPolicy(){ return loadPolicy(bundledPolicyRoot); }
+function policyArtifacts(policy=currentPolicy()){ return policyAutomation(policy).generatedArtifacts; }
+function banner(){ return '<!--\nGenerated by Haiven Compass.\nDo not edit directly.\nCanonical source: .haiven/policy/haiven-policy.json\nRegenerate with: haiven sync\n-->\n\n'; }
 function shBanner(){ return '# Generated by Haiven Compass.\n# Do not edit directly.\n# Regenerate with: haiven sync.\n\n'; }
-function defaultOptions(){ return {hooks:{constitution:true},skills:{constitution:true},plugins:{}}; }
+function defaultOptions(){ return {hooks:{policy:true},skills:{policy:true},plugins:{}}; }
 function ensureOptions(cfg){
   cfg.options=cfg.options||{};
   cfg.options.hooks=cfg.options.hooks||{};
   cfg.options.skills=cfg.options.skills||{};
   cfg.options.plugins=cfg.options.plugins||{};
-  if(cfg.options.hooks.constitution===undefined) cfg.options.hooks.constitution=true;
-  if(cfg.options.skills.constitution===undefined) cfg.options.skills.constitution=true;
+  if(cfg.options.hooks.policy===undefined) cfg.options.hooks.policy=cfg.options.hooks.constitution ?? true;
+  if(cfg.options.skills.policy===undefined) cfg.options.skills.policy=cfg.options.skills.constitution ?? true;
+  if(cfg.options.plugins.policy===undefined && cfg.options.plugins.constitution!==undefined) cfg.options.plugins.policy=cfg.options.plugins.constitution;
+  delete cfg.options.hooks.constitution;
+  delete cfg.options.skills.constitution;
+  delete cfg.options.plugins.constitution;
+  if(cfg.policyVersion===undefined && cfg.constitutionVersion!==undefined) cfg.policyVersion=cfg.constitutionVersion;
+  delete cfg.constitutionVersion;
   return cfg;
 }
 function applyRuntimeFlags(cfg,flags={}){
   ensureOptions(cfg);
-  if(flags.hooks) cfg.options.hooks.constitution=true;
-  if(flags.skills) cfg.options.skills.constitution=true;
-  if(flags.plugins && cfg.options.plugins.constitution===undefined) cfg.options.plugins.constitution=true;
+  if(flags.hooks) cfg.options.hooks.policy=true;
+  if(flags.skills) cfg.options.skills.policy=true;
+  if(flags.plugins && cfg.options.plugins.policy===undefined) cfg.options.plugins.policy=true;
   return cfg;
 }
-function neutralAgent(cfg){ return `${banner()}# Haiven Agent Instructions\n\nThis repository is part of the Haiven ecosystem.\n\nProduct: \`${cfg.product}\`\n\nBefore making changes, read:\n\n- \`.haiven/HAIVEN_CONSTITUTION.md\`\n- \`.haiven/AGENT_INSTRUCTIONS.md\`\n- \`.haiven/SHARED_SERVICES.md\`\n- \`.haiven/PRODUCT_REGISTRY.md\`\n- \`${CONSTITUTION_SKILL_PATH}\`\n- product-specific docs and active implementation plans\n\nNon-negotiable rules:\n\n- API-first.\n- Contract-first.\n- Test-first.\n- Modular monolith first unless explicitly documented otherwise.\n- Build vertical slices, not disconnected scaffolding.\n- Use Passage for shared auth/identity.\n- Use qurl for QR generation.\n- Do not bypass tenant, role, permission, security, or software supply-chain boundaries.\n- Preserve pinned package managers and lockfiles, deny unreviewed install scripts, pin CI actions to full SHAs, and keep untrusted code away from credentials.\n- Do not ship developer-demo UI for production surfaces.\n- Update durable docs when product, architecture, UX, or quality rules change.\n\nBefore marking work complete, run:\n\n\`\`\`bash\nhaiven check\n\`\`\`\n\nIf \`haiven\` is not globally available, use the repo script:\n\n\`\`\`bash\npnpm haiven:check\n\`\`\`\n`; }
+function bullets(items){ return items.map(item=>`- ${item}`).join('\n'); }
+function neutralAgent(cfg){ const policy=currentPolicy(), generated=policyArtifacts(policy), runtime=policyRuntime(policy); return `${banner()}# Haiven Agent Instructions\n\nThis repository is part of the Haiven ecosystem.\n\nProduct: \`${cfg.product}\`\n\nBefore making changes, read:\n\n- \`.haiven/${generated.policyDocument}\`\n- \`.haiven/AGENT_INSTRUCTIONS.md\`\n- \`.haiven/SHARED_SERVICES.md\`\n- \`.haiven/PRODUCT_REGISTRY.md\`\n- \`${generated.policySkill}\`\n- product-specific docs and active implementation plans\n\nNon-negotiable rules:\n\n${bullets(runtime.nonNegotiables)}\n\nBefore marking work complete, run:\n\n\`\`\`bash\nhaiven check\n\`\`\`\n\nIf \`haiven\` is not globally available, use the repo script:\n\n\`\`\`bash\npnpm haiven:check\n\`\`\`\n`; }
 function claudeMd(cfg){ return `${banner()}@AGENTS.md\n\n## Claude Code\n\nUse the Haiven rules in this repository before planning, editing, testing, or opening a PR.\n\nProduct: \`${cfg.product}\`\n\nBefore finishing implementation work, run:\n\n\`\`\`bash\npnpm haiven:check\n\`\`\`\n`; }
-function constitutionSkill(cfg){ return `${banner()}# Haiven Constitution Skill\n\nUse this skill for any implementation task in \`${cfg.product}\`.\n\n## 1) Classify the change first\n\nPick one or more:\n\n- \`domain logic\`\n- \`API contract\`\n- \`workflow\`\n- \`eventing\`\n- \`auth/permissions\`\n- \`tenant isolation\`\n- \`provider integration\`\n- \`UI/UX\`\n\n## 2) Build test-first, not test-later\n\nTests are required and should be planned before code.\n\nMinimum expected coverage depends on change scope:\n\n- Unit tests for deterministic logic and validation.\n- Integration tests for service, database, provider, and workflow behavior.\n- Contract tests when API/event contracts change.\n- Permission and tenant-isolation tests for protected behavior.\n- Failure-mode tests for critical workflows.\n\n## 3) Use BDD for critical workflows\n\nWhen a workflow is multi-step, permission-sensitive, user-facing, provider-backed, or event-driven, include scenario-style tests:\n\n- Given known system state\n- When user or system action occurs\n- Then business outcome is correct\n- And permissions, audit visibility, and event behavior are enforced\n\nDo not force heavyweight BDD for small deterministic utilities.\n\n## 4) Respect shared-service boundaries\n\n- Use Passage for shared identity/session/account behavior.\n- Use qurl for QR generation and rendering.\n- Temporary local adapters are only for documented fake/test/offline use.\n\n## 5) Done means done\n\nBefore completion, verify all applicable items:\n\n- Contracts updated first when behavior changes.\n- Tests added and passing.\n- Permissions and tenant boundaries enforced.\n- Failure handling and observability included.\n- Docs updated for durable decisions.\n- Supply-chain policy, dependency audit, immutable CI action, least-privilege credential, SBOM, and provenance checks pass.\n`; }
-function constitutionHook(){ return `#!/usr/bin/env python3\n# Generated by Haiven Compass.\n# Do not edit directly.\n\nimport shutil\nimport subprocess\nimport sys\nfrom pathlib import Path\n\nCODE_EXTENSIONS = {\".ts\", \".tsx\", \".js\", \".jsx\", \".go\", \".py\", \".cs\", \".java\", \".rb\", \".php\", \".rs\"}\nTEST_MARKERS = (\"/test/\", \"/tests/\", \"__tests__\", \".test.\", \".spec.\")\nAPI_MARKERS = (\"/api/\", \"controller\", \"handler\", \"route\")\nCONTRACT_MARKERS = (\"openapi\", \"contract\", \"schema\", \"swagger\")\n\n\ndef run_and_capture(cmd, cwd):\n    try:\n        res = subprocess.run(cmd, cwd=cwd, check=False, text=True, capture_output=True)\n        return res.returncode, res.stdout\n    except Exception:\n        return 1, \"\"\n\n\ndef changed_files(root):\n    commands = [\n        [\"git\", \"diff\", \"--name-only\", \"--cached\"],\n        [\"git\", \"diff\", \"--name-only\"],\n    ]\n    files = []\n    seen = set()\n    for cmd in commands:\n        code, out = run_and_capture(cmd, root)\n        if code != 0:\n            continue\n        for line in out.splitlines():\n            item = line.strip().replace(\"\\\\\", \"/\")\n            if item and item not in seen:\n                seen.add(item)\n                files.append(item)\n    return files\n\n\ndef looks_like_test(path):\n    lower = path.lower()\n    if any(marker in lower for marker in TEST_MARKERS):\n        return True\n    base = Path(lower).name\n    return base.startswith(\"test_\")\n\n\ndef looks_like_code(path):\n    return Path(path).suffix.lower() in CODE_EXTENSIONS\n\n\ndef looks_like_api(path):\n    lower = path.lower()\n    return any(marker in lower for marker in API_MARKERS)\n\n\ndef looks_like_contract(path):\n    lower = path.lower()\n    return any(marker in lower for marker in CONTRACT_MARKERS)\n\n\ndef run_haiven_check(root):\n    if (root / \"package.json\").exists() and shutil.which(\"pnpm\"):\n        code, _ = run_and_capture([\"pnpm\", \"haiven:check\"], root)\n        if code == 0:\n            return 0\n    if shutil.which(\"haiven\"):\n        code, _ = run_and_capture([\"haiven\", \"check\"], root)\n        return code\n    local_compass = root / \"packages\" / \"compass\" / \"bin\" / \"haiven.js\"\n    if local_compass.exists() and shutil.which(\"node\"):\n        code, _ = run_and_capture([\"node\", str(local_compass), \"check\"], root)\n        return code\n    print(\"haiven check not found. Install @haiven/compass or add pnpm haiven:check.\")\n    return 0\n\n\ndef main():\n    root = Path.cwd()\n    files = changed_files(root)\n    code_files = [f for f in files if looks_like_code(f)]\n    test_files = [f for f in files if looks_like_test(f)]\n    api_files = [f for f in code_files if looks_like_api(f)]\n    contract_files = [f for f in files if looks_like_contract(f)]\n\n    print(\"[haiven] constitution hook\")\n    print(f\"[haiven] changed files detected: {len(files)}\")\n\n    failures = []\n    notices = []\n\n    if code_files and not test_files:\n        failures.append(\"Code changed without test changes. Haiven Constitution section 6 requires test-first delivery.\")\n\n    if api_files and not contract_files:\n        notices.append(\"API-like files changed without obvious contract file updates. Confirm section 4 (contract-first).\")\n\n    if notices:\n        print(\"[haiven] notices:\")\n        for item in notices:\n            print(f\"- {item}\")\n\n    if failures:\n        print(\"[haiven] failures:\")\n        for item in failures:\n            print(f\"- {item}\")\n        return 1\n\n    return run_haiven_check(root)\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n`; }
-function claudeHook(){ return `${shBanner()}set -euo pipefail\n\nif [ -f \"${CONSTITUTION_HOOK_PATH}\" ]; then\n  if command -v python3 >/dev/null 2>&1; then\n    python3 \"${CONSTITUTION_HOOK_PATH}\"\n    exit $?\n  elif command -v python >/dev/null 2>&1; then\n    python \"${CONSTITUTION_HOOK_PATH}\"\n    exit $?\n  fi\nfi\n\nif command -v pnpm >/dev/null 2>&1 && [ -f package.json ]; then\n  pnpm haiven:check\nelif command -v haiven >/dev/null 2>&1; then\n  haiven check\nelse\n  echo \"haiven check not found. Install @haiven/compass or add pnpm haiven:check.\"\nfi\n`; }
-function codexHook(){ return `#!/usr/bin/env python3\n# Generated by Haiven Compass.\n# Do not edit directly.\n\nimport shutil\nimport subprocess\nimport sys\nfrom pathlib import Path\n\nroot = Path.cwd()\nshared_hook = root / \"${CONSTITUTION_HOOK_PATH}\"\nif shared_hook.exists() and shared_hook.resolve() != Path(__file__).resolve():\n    sys.exit(subprocess.run([sys.executable, str(shared_hook)], cwd=root).returncode)\n\nif (root / \"package.json\").exists() and shutil.which(\"pnpm\"):\n    subprocess.run([\"pnpm\", \"haiven:check\"], check=True)\nelif shutil.which(\"haiven\"):\n    subprocess.run([\"haiven\", \"check\"], check=True)\nelse:\n    print(\"haiven check not found. Install @haiven/compass or add pnpm haiven:check.\")\n`; }
-function environmentPolicySkill(){ return `\n## 5) Protect environment files\n\n- Keep actual environment files out of Git with \`.env\`, \`.env.*\`, and \`!.env.example\` in \`.gitignore\`.\n- Commit only sanitized placeholders in \`.env.example\`.\n- If an actual environment file was tracked, remove it from Git tracking and rotate any exposed credentials.\n`; }
-function browserOriginPolicySkill(){ return `\n## 6) Keep browser identity origins canonical\n\n- Configure one canonical public browser origin per environment, including local, integration, staging, and production.\n- Redirect aliases before issuing OAuth, session, CSRF, PKCE, or state cookies.\n- Derive or validate OAuth callbacks, CORS, and branded return URLs against that configured origin; never use an untrusted request host to select a callback.\n- Require HTTPS and explicit configuration outside local runtimes, and add regression tests for origin/callback drift.\n`; }
-function writeConstitutionRuntime(repoRoot,cfg){
+function policySkill(cfg,policy=currentPolicy()){ const runtime=policyRuntime(policy); return `${banner()}# ${policy.title} Skill\n\nUse this skill for any implementation task in \`${cfg.product}\`.\n\n## 1) Classify the change first\n\nPick one or more:\n\n${bullets(runtime.changeTypes.map(item=>`\`${item}\``))}\n\n## 2) Build test-first, not test-later\n\nTests are required and should be planned before code.\n\nMinimum expected coverage depends on change scope:\n\n${bullets(runtime.testCoverage)}\n\n## 3) Use BDD for critical workflows\n\nWhen a workflow is multi-step, permission-sensitive, user-facing, provider-backed, or event-driven, include scenario-style tests. Do not force heavyweight BDD for small deterministic utilities.\n\n## 4) Respect shared-service boundaries\n\n${bullets(runtime.sharedServiceBoundaries)}\n\n## 5) Done means done\n\nBefore completion, verify all applicable items:\n\n${bullets(runtime.completionChecklist)}\n`; }
+function policyHook(){ const policy=currentPolicy(); const testing=policy.sections.find(section=>section.id==='test-first-development'); const contracts=policy.sections.find(section=>section.id==='contract-first'); return `#!/usr/bin/env python3\n# Generated by Haiven Compass.\n# Do not edit directly.\n\nimport shutil\nimport subprocess\nimport sys\nfrom pathlib import Path\n\nCODE_EXTENSIONS = {\".ts\", \".tsx\", \".js\", \".jsx\", \".go\", \".py\", \".cs\", \".java\", \".rb\", \".php\", \".rs\"}\nTEST_MARKERS = (\"/test/\", \"/tests/\", \"__tests__\", \".test.\", \".spec.\")\nAPI_MARKERS = (\"/api/\", \"controller\", \"handler\", \"route\")\nCONTRACT_MARKERS = (\"openapi\", \"contract\", \"schema\", \"swagger\")\n\n\ndef run_and_capture(cmd, cwd):\n    try:\n        res = subprocess.run(cmd, cwd=cwd, check=False, text=True, capture_output=True)\n        return res.returncode, res.stdout\n    except Exception:\n        return 1, \"\"\n\n\ndef changed_files(root):\n    commands = [\n        [\"git\", \"diff\", \"--name-only\", \"--cached\"],\n        [\"git\", \"diff\", \"--name-only\"],\n    ]\n    files = []\n    seen = set()\n    for cmd in commands:\n        code, out = run_and_capture(cmd, root)\n        if code != 0:\n            continue\n        for line in out.splitlines():\n            item = line.strip().replace(\"\\\\\", \"/\")\n            if item and item not in seen:\n                seen.add(item)\n                files.append(item)\n    return files\n\n\ndef looks_like_test(path):\n    lower = path.lower()\n    if any(marker in lower for marker in TEST_MARKERS):\n        return True\n    base = Path(lower).name\n    return base.startswith(\"test_\")\n\n\ndef looks_like_code(path):\n    return Path(path).suffix.lower() in CODE_EXTENSIONS\n\n\ndef looks_like_api(path):\n    lower = path.lower()\n    return any(marker in lower for marker in API_MARKERS)\n\n\ndef looks_like_contract(path):\n    lower = path.lower()\n    return any(marker in lower for marker in CONTRACT_MARKERS)\n\n\ndef run_haiven_check(root):\n    if (root / \"package.json\").exists() and shutil.which(\"pnpm\"):\n        code, _ = run_and_capture([\"pnpm\", \"haiven:check\"], root)\n        if code == 0:\n            return 0\n    if shutil.which(\"haiven\"):\n        code, _ = run_and_capture([\"haiven\", \"check\"], root)\n        return code\n    local_compass = root / \"packages\" / \"compass\" / \"bin\" / \"haiven.js\"\n    if local_compass.exists() and shutil.which(\"node\"):\n        code, _ = run_and_capture([\"node\", str(local_compass), \"check\"], root)\n        return code\n    print(\"haiven check not found. Install @haiven/compass or add pnpm haiven:check.\")\n    return 0\n\n\ndef main():\n    root = Path.cwd()\n    files = changed_files(root)\n    code_files = [f for f in files if looks_like_code(f)]\n    test_files = [f for f in files if looks_like_test(f)]\n    api_files = [f for f in code_files if looks_like_api(f)]\n    contract_files = [f for f in files if looks_like_contract(f)]\n\n    print(\"[haiven] policy hook\")\n    print(f\"[haiven] changed files detected: {len(files)}\")\n\n    failures = []\n    notices = []\n\n    if code_files and not test_files:\n        failures.append(\"Code changed without test changes. Haiven Policy section ${testing.number} (${testing.title}) requires test-first delivery.\")\n\n    if api_files and not contract_files:\n        notices.append(\"API-like files changed without obvious contract file updates. Confirm section ${contracts.number} (${contracts.title}).\")\n\n    if notices:\n        print(\"[haiven] notices:\")\n        for item in notices:\n            print(f\"- {item}\")\n\n    if failures:\n        print(\"[haiven] failures:\")\n        for item in failures:\n            print(f\"- {item}\")\n        return 1\n\n    return run_haiven_check(root)\n\n\nif __name__ == \"__main__\":\n    sys.exit(main())\n`; }
+function claudeHook(){ return `${shBanner()}set -euo pipefail\n\nif [ -f \"${POLICY_HOOK_PATH}\" ]; then\n  if command -v python3 >/dev/null 2>&1; then\n    python3 \"${POLICY_HOOK_PATH}\"\n    exit $?\n  elif command -v python >/dev/null 2>&1; then\n    python \"${POLICY_HOOK_PATH}\"\n    exit $?\n  fi\nfi\n\nif command -v pnpm >/dev/null 2>&1 && [ -f package.json ]; then\n  pnpm haiven:check\nelif command -v haiven >/dev/null 2>&1; then\n  haiven check\nelse\n  echo \"haiven check not found. Install @haiven/compass or add pnpm haiven:check.\"\nfi\n`; }
+function codexHook(){ return `#!/usr/bin/env python3\n# Generated by Haiven Compass.\n# Do not edit directly.\n\nimport shutil\nimport subprocess\nimport sys\nfrom pathlib import Path\n\nroot = Path.cwd()\nshared_hook = root / \"${POLICY_HOOK_PATH}\"\nif shared_hook.exists() and shared_hook.resolve() != Path(__file__).resolve():\n    sys.exit(subprocess.run([sys.executable, str(shared_hook)], cwd=root).returncode)\n\nif (root / \"package.json\").exists() and shutil.which(\"pnpm\"):\n    subprocess.run([\"pnpm\", \"haiven:check\"], check=True)\nelif shutil.which(\"haiven\"):\n    subprocess.run([\"haiven\", \"check\"], check=True)\nelse:\n    print(\"haiven check not found. Install @haiven/compass or add pnpm haiven:check.\")\n`; }
+function writePolicyRuntime(repoRoot,cfg,policy=currentPolicy(),policyRoot=bundledPolicyRoot){
   ensureOptions(cfg);
-  if(cfg.options.skills.constitution) write(path.join(repoRoot,CONSTITUTION_SKILL_PATH), constitutionSkill(cfg).replace('\n## 5) Done means done', `${environmentPolicySkill()}${browserOriginPolicySkill()}\n## 7) Done means done`));
-  if(cfg.options.hooks.constitution) write(path.join(repoRoot,CONSTITUTION_HOOK_PATH), constitutionHook());
+  const generated=policyArtifacts(policy);
+  if(cfg.options.skills.policy) write(path.join(repoRoot,generated.policySkill), policySkill(cfg,policy));
+  if(cfg.options.hooks.policy) write(path.join(repoRoot,generated.policyHook), policyHook(policy));
+  for(const legacy of generated.legacyArtifacts) rm(path.join(repoRoot,legacy));
   copy(__filename,path.join(repoRoot,'.haiven/bin/haiven.js'));
   copy(path.resolve(__dirname,'..','lib','supply-chain-policy.js'),path.join(repoRoot,'.haiven/lib/supply-chain-policy.js'));
+  copyDir(policyRoot,path.join(repoRoot,'.haiven/policy'));
 }
+function writeConfiguredPolicyRuntime(repoRoot,cfg){ const sourceInfo=resolveSourceInfo(repoRoot,cfg.source); writePolicyRuntime(repoRoot,cfg,loadPolicy(sourceInfo.policyRoot),sourceInfo.policyRoot); }
 function adapterFiles(agent){ return ({'codex':['AGENTS.md','.codex/config.toml','.codex/rules/haiven.rules','.codex/hooks/haiven-check.py'],'claude-code':['AGENTS.md','CLAUDE.md','.claude/rules/haiven.md','.claude/rules/api-contracts.md','.claude/rules/testing.md','.claude/rules/security.md','.claude/hooks/haiven-check.sh'],'claude-desktop':['AGENTS.md','CLAUDE_DESKTOP.md','.haiven/adapters/claude-desktop/skill/SKILL.md'],'cursor':['AGENTS.md','.cursor/rules/haiven.mdc'],'copilot':['AGENTS.md','.github/copilot-instructions.md','.github/instructions/haiven.instructions.md','.github/instructions/api-contracts.instructions.md','.github/instructions/testing.instructions.md'],'antigravity':['AGENTS.md','.antigravity/rules/haiven.md','.antigravity/hooks/haiven-check.sh']})[agent] || []; }
+function adapterGuidance(cfg,policy=currentPolicy()){
+  const generated=policyArtifacts(policy), runtime=policyRuntime(policy);
+  return `${banner()}# Haiven ${policy.title} Adapter\n\nProduct: \`${cfg.product}\`\n\nRead \`.haiven/${generated.policyDocument}\`, \`.haiven/AGENT_INSTRUCTIONS.md\`, \`${generated.policySkill}\`, and product-specific docs before editing.\n\nKey requirements:\n\n${bullets(runtime.nonNegotiables)}\n\nRun \`haiven check\` before completion.\n`;
+}
 function enableAdapter(repoRoot,cfg,agent){
   if(!AGENTS.includes(agent)) throw new Error(`Unsupported agent: ${agent}`);
-  writeConstitutionRuntime(repoRoot,cfg);
+  const sourceInfo=resolveSourceInfo(repoRoot,cfg.source);
+  const policy=loadPolicy(sourceInfo.policyRoot);
+  writePolicyRuntime(repoRoot,cfg,policy,sourceInfo.policyRoot);
+  const guidance=adapterGuidance(cfg,policy);
   write(path.join(repoRoot,'AGENTS.md'), neutralAgent(cfg));
-  if(agent==='codex'){ write(path.join(repoRoot,'.codex/config.toml'), `# Generated by Haiven Compass.\napproval_policy = "on-request"\nsandbox_mode = "workspace-write"\n\n[haiven]\nenabled = true\ncheck_command = "pnpm haiven:check"\n`); write(path.join(repoRoot,'.codex/rules/haiven.rules'), `${shBanner()}# Haiven Codex Rules\n\nProduct: ${cfg.product}\n\nRead .haiven/HAIVEN_CONSTITUTION.md, ${CONSTITUTION_SKILL_PATH}, and AGENTS.md before making changes. Do not bypass contracts. Use Passage for shared identity. Use qurl for QR generation. Build vertical slices. Run haiven check before completion.\n`); write(path.join(repoRoot,'.codex/hooks/haiven-check.py'), codexHook()); }
-  if(agent==='claude-code'){ write(path.join(repoRoot,'CLAUDE.md'), claudeMd(cfg)); write(path.join(repoRoot,'.claude/rules/haiven.md'), `${banner()}# Haiven Rules\n\nFollow the Haiven Constitution and product-specific docs. Build vertical slices, preserve contracts, and run checks before completion.\n\nAlso apply: \`${CONSTITUTION_SKILL_PATH}\`\n`); write(path.join(repoRoot,'.claude/rules/api-contracts.md'), `${banner()}# API and Contract Rules\n\nUpdate OpenAPI and JSON Schema contracts before implementation changes. Do not add undocumented API behavior.\n`); write(path.join(repoRoot,'.claude/rules/testing.md'), `${banner()}# Testing Rules\n\nEvery meaningful change needs appropriate tests. Do not leave test work as a TODO.\n`); write(path.join(repoRoot,'.claude/rules/security.md'), `${banner()}# Security Rules\n\nUse Passage for shared auth. Enforce tenant, role, permission, and privacy boundaries. Never commit secrets.\n`); write(path.join(repoRoot,'.claude/hooks/haiven-check.sh'), claudeHook()); }
-  if(agent==='claude-desktop'){ const skill=`${banner()}# Haiven Repository Skill\n\nUse this skill when working with the \`${cfg.product}\` repository or any Haiven product repository.\n\nRead .haiven/HAIVEN_CONSTITUTION.md, .haiven/AGENT_INSTRUCTIONS.md, .haiven/SHARED_SERVICES.md, AGENTS.md, and ${CONSTITUTION_SKILL_PATH}.\n\nRun haiven check before declaring completion.\n`; write(path.join(repoRoot,'CLAUDE_DESKTOP.md'), skill); write(path.join(repoRoot,'.haiven/adapters/claude-desktop/skill/SKILL.md'), skill); }
-  if(agent==='cursor'){ write(path.join(repoRoot,'.cursor/rules/haiven.mdc'), `${banner()}---\ndescription: Haiven ecosystem rules for ${cfg.product}\nalwaysApply: true\n---\n\n# Haiven Cursor Rules\n\nRead .haiven/HAIVEN_CONSTITUTION.md, .haiven/AGENT_INSTRUCTIONS.md, .haiven/SHARED_SERVICES.md, ${CONSTITUTION_SKILL_PATH}, and AGENTS.md if present.\n\nRules: API-first. Contract-first. Test-first. Build vertical slices. Use Passage for identity. Use qurl for QR. Run haiven check before completion.\n`); }
-  if(agent==='copilot'){ write(path.join(repoRoot,'.github/copilot-instructions.md'), `${banner()}# GitHub Copilot Instructions\n\nThis repository is part of Haiven. Product: \`${cfg.product}\`. Follow .haiven/HAIVEN_CONSTITUTION.md, ${CONSTITUTION_SKILL_PATH}, AGENTS.md, and product-specific docs. Use Passage for shared identity. Use qurl for QR generation. Build vertical slices.\n`); write(path.join(repoRoot,'.github/instructions/haiven.instructions.md'), `${banner()}---\napplyTo: \"**/*\"\n---\n\n# Haiven Instructions\n\nFollow the Haiven Constitution. Use Passage for shared auth and qurl for QR generation. Build vertical slices.\n`); write(path.join(repoRoot,'.github/instructions/api-contracts.instructions.md'), `${banner()}---\napplyTo: \"**/*.{ts,tsx,go,cs,py,yaml,json}\"\n---\n\n# API Contract Instructions\n\nWhen API behavior changes, update OpenAPI and JSON Schema contracts before implementation.\n`); write(path.join(repoRoot,'.github/instructions/testing.instructions.md'), `${banner()}---\napplyTo: \"**/*.{ts,tsx,go,cs,py}\"\n---\n\n# Testing Instructions\n\nEvery meaningful change needs relevant tests. Include permission, tenant isolation, provider, and failure-mode tests where applicable.\n`); }
-  if(agent==='antigravity'){ write(path.join(repoRoot,'.antigravity/rules/haiven.md'), `${banner()}# Haiven Antigravity Rules\n\nProduct: \`${cfg.product}\`\n\nRead .haiven/HAIVEN_CONSTITUTION.md, ${CONSTITUTION_SKILL_PATH}, AGENTS.md, and product-specific docs. API-first. Contract-first. Test-first. Use Passage for identity. Use qurl for QR. Run haiven check.\n\nNote: Antigravity adapter paths may need adjustment as its local configuration conventions stabilize.\n`); write(path.join(repoRoot,'.antigravity/hooks/haiven-check.sh'), claudeHook()); }
+  if(agent==='codex'){
+    write(path.join(repoRoot,'.codex/config.toml'), `# Generated by Haiven Compass.\napproval_policy = "on-request"\nsandbox_mode = "workspace-write"\n\n[haiven]\nenabled = true\ncheck_command = "pnpm haiven:check"\n`);
+    write(path.join(repoRoot,'.codex/rules/haiven.rules'),guidance);
+    write(path.join(repoRoot,'.codex/hooks/haiven-check.py'),codexHook());
+  }
+  if(agent==='claude-code'){
+    write(path.join(repoRoot,'CLAUDE.md'),claudeMd(cfg));
+    write(path.join(repoRoot,'.claude/rules/haiven.md'),guidance);
+    write(path.join(repoRoot,'.claude/rules/api-contracts.md'),guidance);
+    write(path.join(repoRoot,'.claude/rules/testing.md'),guidance);
+    write(path.join(repoRoot,'.claude/rules/security.md'),guidance);
+    write(path.join(repoRoot,'.claude/hooks/haiven-check.sh'),claudeHook());
+  }
+  if(agent==='claude-desktop'){
+    write(path.join(repoRoot,'CLAUDE_DESKTOP.md'),guidance);
+    write(path.join(repoRoot,'.haiven/adapters/claude-desktop/skill/SKILL.md'),guidance);
+  }
+  if(agent==='cursor') write(path.join(repoRoot,'.cursor/rules/haiven.mdc'),`---\ndescription: Haiven ecosystem policy for ${cfg.product}\nalwaysApply: true\n---\n\n${guidance}`);
+  if(agent==='copilot'){
+    write(path.join(repoRoot,'.github/copilot-instructions.md'),guidance);
+    write(path.join(repoRoot,'.github/instructions/haiven.instructions.md'),`---\napplyTo: "**/*"\n---\n\n${guidance}`);
+    write(path.join(repoRoot,'.github/instructions/api-contracts.instructions.md'),`---\napplyTo: "**/*.{ts,tsx,go,cs,py,yaml,json}"\n---\n\n${guidance}`);
+    write(path.join(repoRoot,'.github/instructions/testing.instructions.md'),`---\napplyTo: "**/*.{ts,tsx,go,cs,py}"\n---\n\n${guidance}`);
+  }
+  if(agent==='antigravity'){
+    write(path.join(repoRoot,'.antigravity/rules/haiven.md'),guidance);
+    write(path.join(repoRoot,'.antigravity/hooks/haiven-check.sh'),claudeHook());
+  }
 }
 function disableAdapter(repoRoot,agent){ for(const f of adapterFiles(agent)) rm(path.join(repoRoot,f)); }
 
@@ -165,9 +192,18 @@ function printDetected(detections){
   console.log('Detected repo tools:');
   for(const d of detections) console.log(`- ${d.agent}: ${d.reason}`);
 }
-function copyDocs(source,repoRoot){ const local=path.join(repoRoot,'.haiven'); fs.mkdirSync(local,{recursive:true}); for(const f of DOC_FILES){ const from=path.join(source,f); if(exists(from)) copy(from,path.join(local,f)); } write(path.join(local,'manifest.json'), JSON.stringify({generatedBy:'haiven-compass',sourceRoot:source,docsHash:hashDir(local),generatedAt:new Date().toISOString()},null,2)); }
+function copyDocs(sourceInfo,repoRoot){
+  const local=path.join(repoRoot,'.haiven');
+  const policy=loadPolicy(sourceInfo.policyRoot);
+  fs.mkdirSync(local,{recursive:true});
+  for(const [relative,content] of generatedArtifacts(policy)) write(path.join(local,relative),content);
+  for(const f of DOC_FILES){ const from=path.join(sourceInfo.docsRoot,f); if(exists(from)) copy(from,path.join(local,f)); }
+  copyDir(sourceInfo.policyRoot,path.join(local,'policy'));
+  for(const legacy of policyArtifacts(policy).legacyArtifacts) rm(path.join(repoRoot,legacy));
+  write(path.join(local,'manifest.json'), JSON.stringify({generatedBy:'haiven-compass',policyVersion:policy.version,policyHash:policyHash(policy),sourceRoot:sourceInfo.root,docsHash:hashDir(local),generatedAt:new Date().toISOString()},null,2));
+}
 function upsertScripts(repoRoot){ const p=path.join(repoRoot,'package.json'); if(!exists(p)) return; const pkg=JSON.parse(read(p)); pkg.packageManager=`pnpm@${HAIVEN_PNPM_VERSION}`; pkg.engines=pkg.engines||{}; pkg.engines.node=`>=${HAIVEN_NODE_VERSION} <23`; pkg.scripts=pkg.scripts||{}; pkg.scripts['haiven:sync']=pkg.scripts['haiven:sync']||'haiven sync'; pkg.scripts['haiven:check']='node .haiven/bin/haiven.js check'; pkg.scripts['haiven:doctor']=pkg.scripts['haiven:doctor']||'haiven doctor'; pkg.scripts['audit:dependencies']=pkg.scripts['audit:dependencies']||'pnpm audit --audit-level=high'; write(p,JSON.stringify(pkg,null,2)); write(path.join(repoRoot,'.node-version'),`${HAIVEN_NODE_VERSION}\n`); }
-function ensurePackagePolicy(repoRoot){ const p=path.join(repoRoot,'pnpm-workspace.yaml'); if(exists(p)) return; write(p, `packages:\n  - apps/*\n  - packages/*\n\nminimumReleaseAge: 1440\nminimumReleaseAgeStrict: true\nminimumReleaseAgeIgnoreMissingTime: false\ntrustPolicy: no-downgrade\ntrustPolicyIgnoreAfter: 525600\ntrustLockfile: false\nblockExoticSubdeps: true\nstrictDepBuilds: true\nallowBuilds: {}\n`); }
+function ensurePackagePolicy(repoRoot){ const p=path.join(repoRoot,'pnpm-workspace.yaml'); if(exists(p)) return; const supply=policyAutomation(currentPolicy()).supplyChain; write(p, `packages:\n  - apps/*\n  - packages/*\n\nminimumReleaseAge: ${supply.minimumReleaseAge}\nminimumReleaseAgeStrict: ${supply.minimumReleaseAgeStrict}\nminimumReleaseAgeIgnoreMissingTime: ${supply.minimumReleaseAgeIgnoreMissingTime}\ntrustPolicy: ${supply.trustPolicy}\ntrustPolicyIgnoreAfter: 525600\ntrustLockfile: ${supply.trustLockfile}\nblockExoticSubdeps: ${supply.blockExoticSubdeps}\nstrictDepBuilds: ${supply.strictDepBuilds}\nallowBuilds: {}\n`); }
 function ensureWorkflow(repoRoot){
   const workflowRoot=path.join(repoRoot,'.github/workflows');
   const p=path.join(workflowRoot,'haiven-standards.yml');
@@ -181,19 +217,20 @@ function ensureWorkflow(repoRoot){
 function init(repoRoot,flags){
   const product=(flags.product && flags.product!==true) ? flags.product : inferProduct(repoRoot);
   const sourceInfo=resolveSourceInfo(repoRoot,flags.source);
-  copyDocs(sourceInfo.root,repoRoot);
+  copyDocs(sourceInfo,repoRoot);
   ensureEnvironmentIgnore(repoRoot);
   const cfgPath=path.join(repoRoot,'haiven.config.json');
   let cfg;
   if(!exists(cfgPath)){
-    cfg={product,haivenVersion:VERSION,constitutionVersion:VERSION,docsSource:sourceInfo.kind,source:flags.source,enabledAgents:{},options:defaultOptions()};
+    cfg={product,haivenVersion:VERSION,policyVersion:currentPolicy().version,docsSource:sourceInfo.kind,source:flags.source,enabledAgents:{},options:defaultOptions()};
   }else{
     cfg=readConfig(repoRoot);
     cfg.product=cfg.product || product;
     cfg.docsSource=sourceInfo.kind;
   }
+  cfg.policyVersion=loadPolicy(sourceInfo.policyRoot).version;
   applyRuntimeFlags(cfg,flags);
-  writeConstitutionRuntime(repoRoot,cfg);
+  writePolicyRuntime(repoRoot,cfg,loadPolicy(sourceInfo.policyRoot),sourceInfo.policyRoot);
   const requested=agentsRequested(flags);
   const explicitAgents=requested.includes('auto') ? [] : requested;
   const explicitlyEnabled=enableAdapters(repoRoot,cfg,explicitAgents);
@@ -212,10 +249,11 @@ function init(repoRoot,flags){
 function sync(repoRoot,flags){
   const cfg=readConfig(repoRoot);
   const sourceInfo=resolveSourceInfo(repoRoot,flags.source || cfg.source);
-  copyDocs(sourceInfo.root,repoRoot);
+  copyDocs(sourceInfo,repoRoot);
   ensureEnvironmentIgnore(repoRoot);
   applyRuntimeFlags(cfg,flags);
-  writeConstitutionRuntime(repoRoot,cfg);
+  cfg.policyVersion=loadPolicy(sourceInfo.policyRoot).version;
+  writePolicyRuntime(repoRoot,cfg,loadPolicy(sourceInfo.policyRoot),sourceInfo.policyRoot);
   cfg.docsSource=sourceInfo.kind;
   for(const [a,on] of Object.entries(cfg.enabledAgents||{})) if(on) enableAdapter(repoRoot,cfg,a);
   writeConfig(repoRoot,cfg);
@@ -228,8 +266,8 @@ function agent(repoRoot,sub,rest,flags){
   if(sub==='list'){
     for(const a of AGENTS) console.log(`- ${a}: ${cfg.enabledAgents?.[a]?'enabled':'disabled'}`);
     console.log('');
-    console.log(`- constitution skill: ${cfg.options?.skills?.constitution ? 'enabled' : 'disabled'}`);
-    console.log(`- constitution hook: ${cfg.options?.hooks?.constitution ? 'enabled' : 'disabled'}`);
+    console.log(`- policy skill: ${cfg.options?.skills?.policy ? 'enabled' : 'disabled'}`);
+    console.log(`- policy hook: ${cfg.options?.hooks?.policy ? 'enabled' : 'disabled'}`);
     return;
   }
   const name=rest[0];
@@ -238,7 +276,7 @@ function agent(repoRoot,sub,rest,flags){
   applyRuntimeFlags(cfg,flags);
   if(sub==='enable'){
     cfg.enabledAgents[name]=true;
-    writeConstitutionRuntime(repoRoot,cfg);
+    writeConfiguredPolicyRuntime(repoRoot,cfg);
     enableAdapter(repoRoot,cfg,name);
     writeConfig(repoRoot,cfg);
     console.log(`Enabled Haiven adapter: ${name}`);
@@ -247,7 +285,7 @@ function agent(repoRoot,sub,rest,flags){
   if(sub==='disable'){
     cfg.enabledAgents[name]=false;
     disableAdapter(repoRoot,name);
-    writeConstitutionRuntime(repoRoot,cfg);
+    writeConfiguredPolicyRuntime(repoRoot,cfg);
     for(const [a,on] of Object.entries(cfg.enabledAgents||{})) if(on) enableAdapter(repoRoot,cfg,a);
     writeConfig(repoRoot,cfg);
     console.log(`Disabled Haiven adapter: ${name}`);
@@ -260,16 +298,14 @@ function check(repoRoot){
   let cfg;
   try{ cfg=readConfig(repoRoot); }catch(e){ console.error(e.message); process.exitCode=1; return; }
   ensureOptions(cfg);
-  for(const f of ['.haiven/HAIVEN_CONSTITUTION.md','.haiven/AGENT_INSTRUCTIONS.md','.haiven/SHARED_SERVICES.md','.haiven/PRODUCT_REGISTRY.md']) if(!exists(path.join(repoRoot,f))) errors.push(`Missing required Haiven doc: ${f}`);
-  if(cfg.options?.skills?.constitution && !exists(path.join(repoRoot,CONSTITUTION_SKILL_PATH))) errors.push(`Missing required constitution skill file: ${CONSTITUTION_SKILL_PATH}`);
-  if(cfg.options?.hooks?.constitution && !exists(path.join(repoRoot,CONSTITUTION_HOOK_PATH))) errors.push(`Missing required constitution hook file: ${CONSTITUTION_HOOK_PATH}`);
+  const generated=policyArtifacts();
+  for(const f of [`.haiven/${generated.policyDocument}`,'.haiven/policy/haiven-policy.json','.haiven/AGENT_INSTRUCTIONS.md','.haiven/SHARED_SERVICES.md','.haiven/PRODUCT_REGISTRY.md']) if(!exists(path.join(repoRoot,f))) errors.push(`Missing required Haiven policy artifact: ${f}`);
+  if(cfg.options?.skills?.policy && !exists(path.join(repoRoot,generated.policySkill))) errors.push(`Missing required policy skill file: ${generated.policySkill}`);
+  if(cfg.options?.hooks?.policy && !exists(path.join(repoRoot,generated.policyHook))) errors.push(`Missing required policy hook file: ${generated.policyHook}`);
+  for(const legacy of generated.legacyArtifacts) if(exists(path.join(repoRoot,legacy))) errors.push(`Legacy Constitution artifact remains: ${legacy}. Run haiven sync to migrate to Compass policy.`);
+  try{ loadPolicy(path.join(repoRoot,'.haiven','policy')); }catch(error){ errors.push(error.message); }
   for(const [a,on] of Object.entries(cfg.enabledAgents||{})) if(on) for(const f of adapterFiles(a)) if(!exists(path.join(repoRoot,f))) errors.push(`Enabled agent '${a}' is missing generated file: ${f}`);
-  for(const file of environmentFiles(repoRoot)){
-    const relative=rel(file,repoRoot);
-    const state=checkEnvironmentFile(repoRoot,relative);
-    if(state==='tracked') errors.push(`Environment file is tracked by Git: ${relative}`);
-    else if(state==='unignored') errors.push(`Environment file is not ignored by Git: ${relative}`);
-  }
+  for(const file of environmentFiles(repoRoot)){ const relative=rel(file,repoRoot), state=checkEnvironmentFile(repoRoot,relative); if(state==='tracked') errors.push(`Environment file is tracked by Git: ${relative}`); else if(state==='unignored') errors.push(`Environment file is not ignored by Git: ${relative}`); }
   const pkgPath=path.join(repoRoot,'package.json');
   if(exists(pkgPath)){
     const pkg=JSON.parse(read(pkgPath));
@@ -282,7 +318,7 @@ function check(repoRoot){
   warnings.push(...supplyChain.warnings);
   errors.push(...supplyChain.errors);
   const files=walk(repoRoot,[],['node_modules','.git','.cache','dist','.next','build','coverage','.haiven']); for(const f of files){ const r=rel(f,repoRoot), base=path.basename(f); if(/migrations?\//i.test(r) && !/^(\d{3,}|\d{4}[_-]\d{2}[_-]\d{2}|v\d+)[_-].+\.(sql|ts|js|go)$/i.test(base)) warnings.push(`Migration file may not be versioned: ${r}`); if(/\.(ts|tsx|js|jsx|go|py|cs|java)$/i.test(f)){ const c=read(f); if(/console\.log\([^)]*(password|secret|token|apiKey|api_key)/i.test(c)) errors.push(`Possible sensitive logging found: ${r}`); if(cfg.product!=='qurl' && /(from\s+["']qrcode["']|require\(["']qrcode["']\)|QRCodeCanvas|QRCodeSVG)/.test(c)) errors.push(`Possible local QR rendering in non-qurl product: ${r}`); if(cfg.product!=='passage' && /(createSession|setSession|sessionCookie|passport\.use|NextAuth\()/i.test(c)) warnings.push(`Possible local auth/session implementation outside Passage: ${r}`); } }
-  const design=validateDesignPolicy(repoRoot,files);
+  const design = validateDesignPolicy(repoRoot, files);
   warnings.push(...design.warnings);
   errors.push(...design.errors);
   if(warnings.length){ console.log('Haiven warnings:'); warnings.forEach(w=>console.log('- '+w)); } if(errors.length){ console.error('Haiven errors:'); errors.forEach(e=>console.error('- '+e)); process.exitCode=1; } else console.log('Haiven check passed.'); }
@@ -295,10 +331,10 @@ function doctor(repoRoot,flags={}){
   if(flags.fix){
     if(!hasConfig){
       const sourceInfo=resolveSourceInfo(repoRoot,flags.source);
-      copyDocs(sourceInfo.root,repoRoot);
-      cfg={product:cfg.product,haivenVersion:VERSION,constitutionVersion:VERSION,docsSource:sourceInfo.kind,source:flags.source,enabledAgents:{},options:defaultOptions()};
+      copyDocs(sourceInfo,repoRoot);
+      cfg={product:cfg.product,haivenVersion:VERSION,policyVersion:currentPolicy().version,docsSource:sourceInfo.kind,source:flags.source,enabledAgents:{},options:defaultOptions()};
       applyRuntimeFlags(cfg,flags);
-      writeConstitutionRuntime(repoRoot,cfg);
+      writeConfiguredPolicyRuntime(repoRoot,cfg);
       upsertScripts(repoRoot);
       ensurePackagePolicy(repoRoot);
       ensureWorkflow(repoRoot);
@@ -308,7 +344,7 @@ function doctor(repoRoot,flags={}){
     }
     ensureOptions(cfg);
     const result=enableDetectedAgents(repoRoot,cfg);
-    writeConstitutionRuntime(repoRoot,cfg);
+    writeConfiguredPolicyRuntime(repoRoot,cfg);
     writeConfig(repoRoot,cfg);
     console.log('Haiven doctor fixed repo state.');
     printDetected(result.detections);
@@ -321,7 +357,7 @@ function doctor(repoRoot,flags={}){
   console.log(`Repo: ${repoRoot}`);
   console.log(`Product: ${cfg.product}`);
   console.log(`Config: ${hasConfig?'ok':'missing'}`);
-  console.log(`Docs: ${exists(path.join(repoRoot,'.haiven/HAIVEN_CONSTITUTION.md'))?'ok':'missing'}`);
+  console.log(`Policy: ${exists(path.join(repoRoot,'.haiven/HAIVEN_POLICY.md'))?'ok':'missing'}`);
   console.log('');
   printDetected(detections);
   const missing=detections.map(d=>d.agent).filter(a=>!cfg.enabledAgents?.[a]);
@@ -393,8 +429,8 @@ function fleet(repoRoot,rest,flags){
 }
 function version(){
   console.log(`Haiven Compass ${COMPASS_VERSION}`);
-  console.log(`Constitution version ${VERSION}`);
-  console.log(`Bundled docs: ${bundledDocsRoot}`);
+  console.log(`Policy version ${currentPolicy().version}`);
+  console.log(`Bundled policy: ${bundledPolicyRoot}`);
 }
 
 function help(){ console.log(`haiven

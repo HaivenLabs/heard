@@ -26,7 +26,7 @@ Deliver a Docker-runnable vertical slice that proves the loop:
 
 ## Contracts
 
-- OpenAPI: [openapi.slice1.yaml](/D:/dev/HaivenLabs/heard/docs/openapi.slice1.yaml)
+- OpenAPI: [heard.openapi.v1.json](../packages/contracts/openapi/v1/heard.openapi.v1.json)
 - Event: `feedback-submitted` version `1`
 
 ## Data model

@@ -1,8 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { loadPolicy, policyAutomation } from '../policy/index.js';
 
-export const HAIVEN_PNPM_VERSION = '11.22.0';
-export const HAIVEN_NODE_VERSION = '22.23.2';
+const automation = policyAutomation(loadPolicy());
+const clientPolicy = automation.clientArchitecture;
+const clientCheckPolicy = automation.checks.clientArchitecture;
+const supplyChainPolicy = automation.supplyChain;
+export const HAIVEN_PNPM_VERSION = supplyChainPolicy.pnpmVersion;
+export const HAIVEN_NODE_VERSION = supplyChainPolicy.nodeVersion;
 
 const exists = (file) => fs.existsSync(file);
 const read = (file) => fs.readFileSync(file, 'utf8');
@@ -26,6 +31,105 @@ function requireSetting(text, key, expected, errors) {
   const escaped = String(expected).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   if (!new RegExp(`^${key}:\\s*${escaped}\\s*$`, 'm').test(text)) {
     errors.push(`pnpm-workspace.yaml must set ${key}: ${expected}.`);
+  }
+}
+
+function readJson(file) {
+  try {
+    return JSON.parse(read(file));
+  } catch {
+    return null;
+  }
+}
+
+function hasDependency(pkg, name) {
+  return Boolean(
+    pkg?.dependencies?.[name] ||
+    pkg?.devDependencies?.[name] ||
+    pkg?.peerDependencies?.[name] ||
+    pkg?.optionalDependencies?.[name]
+  );
+}
+
+function validateClientArchitecture(repoRoot, errors, warnings) {
+  const configPath = path.join(repoRoot, 'haiven.config.json');
+  if (!exists(configPath)) return;
+  const config = readJson(configPath);
+  if (!config) {
+    errors.push('haiven.config.json is not valid JSON.');
+    return;
+  }
+
+  const client = config.clientArchitecture;
+  if (!client) {
+    errors.push(`${clientCheckPolicy.codes.missingArchitecture}: haiven.config.json must declare clientArchitecture. Run a current Haiven Compass init/sync or document an architecture exception.`);
+    return;
+  }
+
+  const exception = client.exception;
+  const hasException = Boolean(
+    exception &&
+    typeof exception === 'object' &&
+    String(exception.reason || '').trim() &&
+    String(exception.owner || '').trim() &&
+    String(exception.reviewBy || '').trim()
+  );
+  const validStates = new Set(clientPolicy.validSurfaceStates);
+
+  if (client.mode !== clientPolicy.defaultMode && !hasException) {
+    errors.push(`${clientCheckPolicy.codes.invalidMode}: clientArchitecture.mode must be ${clientPolicy.defaultMode} unless a documented architecture exception exists.`);
+  }
+
+  for (const [surface, state] of Object.entries(client.surfaces || {})) {
+    if (!validStates.has(state)) {
+      errors.push(`${clientCheckPolicy.codes.invalidSurface}: surface '${surface}' has invalid state '${state}'. Use ${clientPolicy.validSurfaceStates.join(', ')}.`);
+    }
+  }
+
+  const ios = client.surfaces?.ios;
+  const android = client.surfaces?.android;
+  const mobileActive = ios === 'active' || android === 'active';
+  const mobilePlanned = mobileActive || ios === 'planned' || android === 'planned';
+  const mobileRoot = exists(path.join(repoRoot, clientPolicy.mobileAppPath)) ? path.join(repoRoot, clientPolicy.mobileAppPath) : null;
+  const mobilePkg = mobileRoot ? readJson(path.join(mobileRoot, 'package.json')) : null;
+
+  if (mobilePlanned && client.mobileStack !== clientPolicy.defaultMobileStack && !hasException) {
+    errors.push(`${clientCheckPolicy.codes.invalidMobileStack}: mobileStack must default to ${clientPolicy.defaultMobileStack} for planned or active mobile surfaces unless an exception is documented.`);
+  }
+
+  if (clientPolicy.disallowedMobileStrategies.includes(client.mobileStrategy) && !hasException) {
+    errors.push(`${clientCheckPolicy.codes.webviewOnly}: ${client.mobileStrategy} is not an allowed default mobile architecture. Use ${clientPolicy.defaultMobileStrategy} or document an exception.`);
+  }
+
+  if (mobileActive && !mobileRoot) {
+    errors.push(`${clientCheckPolicy.codes.missingMobileApp}: iOS or Android is active but ${clientPolicy.mobileAppPath} is missing. Active mobile surfaces require an Expo/React Native application.`);
+  }
+
+  if (mobileRoot && clientPolicy.requiredMobileDependencies.some(name => !hasDependency(mobilePkg, name))) {
+    errors.push(`${clientCheckPolicy.codes.invalidMobileApp}: ${clientPolicy.mobileAppPath} exists but package.json does not declare ${clientPolicy.requiredMobileDependencies.join(' and ')}.`);
+  }
+
+  if (mobileRoot && hasDependency(mobilePkg, clientPolicy.webviewDependency) && client.mobileStrategy !== clientPolicy.defaultMobileStrategy && !hasException) {
+    errors.push(`${clientCheckPolicy.codes.unboundedWebview}: ${clientPolicy.webviewDependency} is present without ${clientPolicy.defaultMobileStrategy} strategy. WebViews are an escape hatch, not the application architecture.`);
+  }
+
+  const webActive = client.surfaces?.web === 'active';
+  const hasWeb = exists(path.join(repoRoot, 'apps', 'web')) || exists(path.join(repoRoot, 'apps', 'website')) || exists(path.join(repoRoot, 'app')) || exists(path.join(repoRoot, 'pages'));
+  if (webActive && !hasWeb) {
+    warnings.push(`${clientCheckPolicy.codes.missingWebApp}: web is declared active but no conventional web application path was detected.`);
+  }
+
+  const hasSharedClientCore = [
+    ['packages', 'api-client'],
+    ['packages', 'api'],
+    ['packages', 'domain'],
+    ['packages', 'contracts'],
+    ['packages', 'schemas'],
+    ['packages', 'auth']
+  ].some(parts => exists(path.join(repoRoot, ...parts)));
+
+  if (hasWeb && mobilePlanned && !hasSharedClientCore) {
+    warnings.push(`${clientCheckPolicy.codes.missingSharedCore}: web plus planned mobile detected without an obvious shared client/domain package. Keep domain logic, contracts, auth, analytics semantics, and API access presentation-independent.`);
   }
 }
 
@@ -53,13 +157,13 @@ export function validateSupplyChainPolicy(repoRoot) {
     errors.push('Missing pnpm-workspace.yaml supply-chain policy.');
   } else {
     const workspace = read(workspacePath);
-    requireSetting(workspace, 'minimumReleaseAge', 1440, errors);
-    requireSetting(workspace, 'minimumReleaseAgeStrict', true, errors);
-    requireSetting(workspace, 'minimumReleaseAgeIgnoreMissingTime', false, errors);
-    requireSetting(workspace, 'trustPolicy', 'no-downgrade', errors);
-    requireSetting(workspace, 'trustLockfile', false, errors);
-    requireSetting(workspace, 'blockExoticSubdeps', true, errors);
-    requireSetting(workspace, 'strictDepBuilds', true, errors);
+    requireSetting(workspace, 'minimumReleaseAge', supplyChainPolicy.minimumReleaseAge, errors);
+    requireSetting(workspace, 'minimumReleaseAgeStrict', supplyChainPolicy.minimumReleaseAgeStrict, errors);
+    requireSetting(workspace, 'minimumReleaseAgeIgnoreMissingTime', supplyChainPolicy.minimumReleaseAgeIgnoreMissingTime, errors);
+    requireSetting(workspace, 'trustPolicy', supplyChainPolicy.trustPolicy, errors);
+    requireSetting(workspace, 'trustLockfile', supplyChainPolicy.trustLockfile, errors);
+    requireSetting(workspace, 'blockExoticSubdeps', supplyChainPolicy.blockExoticSubdeps, errors);
+    requireSetting(workspace, 'strictDepBuilds', supplyChainPolicy.strictDepBuilds, errors);
     if (!/^allowBuilds:\s*(?:\{\})?\s*$/m.test(workspace)) errors.push('pnpm-workspace.yaml must define an explicit allowBuilds policy.');
   }
 
@@ -116,5 +220,6 @@ export function validateSupplyChainPolicy(repoRoot) {
     if (!/package-ecosystem:\s*["']?github-actions["']?/.test(dependabot)) errors.push('Dependabot must monitor GitHub Actions.');
   }
 
+  validateClientArchitecture(repoRoot, errors, warnings);
   return { errors, warnings };
 }
